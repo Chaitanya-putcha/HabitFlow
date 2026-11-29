@@ -1,22 +1,33 @@
 {% extends "base.html" %}
 {% block content %}
 <h2>Plan my days</h2>
-<p>
-  <a href="{{ url_for('plan', start=prev_start) }}">← Previous week</a> |
+<p class="muted">
+  <a href="{{ url_for('plan', start=prev_start) }}">← Previous week</a> ·
   <a href="{{ url_for('plan', start=next_start) }}">Next week →</a>
 </p>
+
+{% for w in daily_warnings %}
+  <p class="warning">⚠ {{ w.date.strftime('%a %d %b') }}: planned tasks come to {{ w.minutes|hm }},
+     over your daily limit of {{ w.limit|hm }}.</p>
+{% endfor %}
+{% for w in weekly_warnings %}
+  <p class="warning">⚠ Week of {{ w.start.strftime('%d %b') }}: {{ w.minutes|hm }} planned,
+     over your weekly limit of {{ w.limit|hm }}.</p>
+{% endfor %}
 
 <h3>Add to a day</h3>
 {% if activities %}
 <form method="post" action="{{ url_for('plan_add') }}">
-  <select name="activity_id" required>
+  <select id="activity-select" name="activity_id" required>
     {% for a in activities %}
-      <option value="{{ a.id }}">{{ a.name }} ({{ a.category }})</option>
+      <option value="{{ a.id }}" data-minutes="{{ a.default_minutes }}">
+        {{ a.name }} ({{ a.category }})
+      </option>
     {% endfor %}
   </select>
   <input type="date" name="plan_date" value="{{ start.isoformat() }}" required>
-  <input type="number" name="hours" min="0" max="24" value="0" required> h
-  <input type="number" name="mins" min="0" max="59" value="30" required> min
+  <input id="plan-hours" type="number" name="hours" min="0" max="24" value="0" required> h
+  <input id="plan-mins" type="number" name="mins" min="0" max="59" value="30" required> min
   <input name="expected_result" placeholder="Expected result" maxlength="300">
   <button type="submit">Add to plan</button>
 </form>
@@ -26,24 +37,29 @@
 
 <h3>This week</h3>
 {% for day in days %}
-  <h4>{{ day.date.strftime('%A, %d %b %Y') }}</h4>
-  <p>Daily routine: {{ routine_minutes|hm }} | Planned tasks: {{ day.total|hm }} |
-     <strong>Day total: {{ (routine_minutes + day.total)|hm }}</strong></p>
-  <ul>
-    {% for e in day.entries %}
-      <li>
-        {{ e.activity.name }} — {{ e.planned_minutes|hm }}
-        {% if e.expected_result %}→ {{ e.expected_result }}{% endif %}
-        <form method="post" action="{{ url_for('plan_delete', entry_id=e.id) }}" style="display:inline">
-          <input type="hidden" name="start" value="{{ start.isoformat() }}">
-          <button type="submit">Remove</button>
-        </form>
-      </li>
-    {% else %}
-      <li>Nothing planned.</li>
-    {% endfor %}
-  </ul>
+  <section>
+    <h4>{{ day.date.strftime('%A, %d %b %Y') }}
+      {% if day.date in over_days %}<span class="warning">⚠ over daily limit</span>{% endif %}
+    </h4>
+    <p class="muted">Routine {{ routine_minutes|hm }} · Planned tasks {{ day.total|hm }} ·
+       <strong>Day total {{ (routine_minutes + day.total)|hm }}</strong></p>
+    <ul>
+      {% for e in day.entries %}
+        <li>
+          {{ e.activity.name }} — {{ e.planned_minutes|hm }}
+          {% if e.expected_result %}→ {{ e.expected_result }}{% endif %}
+          <form method="post" action="{{ url_for('plan_delete', entry_id=e.id) }}"
+                class="confirm-delete" style="display:inline">
+            <input type="hidden" name="start" value="{{ start.isoformat() }}">
+            <button type="submit" class="secondary">Remove</button>
+          </form>
+        </li>
+      {% else %}
+        <li class="muted">Nothing planned.</li>
+      {% endfor %}
+    </ul>
+  </section>
 {% endfor %}
 
-<p><a href="{{ url_for('tasks') }}">My tasks</a> | <a href="{{ url_for('dashboard') }}">Dashboard</a></p>
+<p><a href="{{ url_for('tasks') }}">My tasks</a> · <a href="{{ url_for('dashboard') }}">Dashboard</a></p>
 {% endblock %}

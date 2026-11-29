@@ -1,36 +1,37 @@
 {% extends "base.html" %}
 {% block content %}
 <h2>Daily update: {{ day.strftime('%A, %d %b %Y') }}</h2>
-<p>
-  <a href="{{ url_for('update_day', date=prev_day) }}">← Previous day</a> |
+<p class="muted">
+  <a href="{{ url_for('update_day', date=prev_day) }}">← Previous day</a> ·
   <a href="{{ url_for('update_day', date=next_day) }}">Next day →</a>
 </p>
 
 {% if entries %}
 <form method="post" action="{{ url_for('update_day_save') }}">
   <input type="hidden" name="date" value="{{ day.isoformat() }}">
+  <p><button type="button" id="fill-planned" class="secondary">Mark all as planned</button></p>
   <table>
     <tr>
       <th>Task</th><th>Planned</th><th>Expected result</th>
       <th>Done</th><th>Result reached?</th><th>Still needed</th>
     </tr>
     {% for e in entries %}
-    <tr>
+    <tr class="entry-row" data-planned="{{ e.planned_minutes }}">
       <td>{{ e.activity.name }}</td>
       <td>{{ e.planned_minutes|hm }}</td>
       <td>{{ e.expected_result or "—" }}</td>
       <td>
-        <input type="number" name="hours_{{ e.id }}" value="{{ e.completed_minutes // 60 }}"
-               min="0" max="24" required> h
-        <input type="number" name="mins_{{ e.id }}" value="{{ e.completed_minutes % 60 }}"
-               min="0" max="59" required> min
+        <input class="done-hours" type="number" name="hours_{{ e.id }}"
+               value="{{ e.completed_minutes // 60 }}" min="0" max="24" required> h
+        <input class="done-mins" type="number" name="mins_{{ e.id }}"
+               value="{{ e.completed_minutes % 60 }}" min="0" max="59" required> min
       </td>
       <td><input type="checkbox" name="reached_{{ e.id }}" {% if e.result_achieved %}checked{% endif %}></td>
       <td>{{ [e.planned_minutes - e.completed_minutes, 0]|max|hm }}</td>
     </tr>
     {% endfor %}
   </table>
-  <p>Planned: {{ planned_total|hm }} | Done: {{ completed_total|hm }}</p>
+  <p>Planned: {{ planned_total|hm }} · Done: <strong id="done-total">{{ completed_total|hm }}</strong></p>
   <button type="submit">Save update</button>
 </form>
 {% else %}

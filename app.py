@@ -88,7 +88,6 @@ def parse_minutes(hours_text, minutes_text, allow_zero=False):
 
 
 def add_progress(item):
-    # Adds "remaining" and "percent" to any dict with planned and done minutes
     item["remaining"] = max(item["planned"] - item["done"], 0)
     item["percent"] = round(item["done"] * 100 / item["planned"]) if item["planned"] else 0
     return item
@@ -104,6 +103,37 @@ def get_daily_routine(user):
         db.session.commit()
         items = query.all()
     return items
+
+
+def planned_load(user, start, end):
+    # {date: planned task minutes} for every day from start to end, zero if nothing planned
+    load = {start + timedelta(days=i): 0 for i in range((end - start).days + 1)}
+    entries = PlanEntry.query.filter(PlanEntry.user_id == user.id,
+                                     PlanEntry.plan_date >= start,
+                                     PlanEntry.plan_date <= end).all()
+    for entry in entries:
+        load[entry.plan_date] += entry.planned_minutes
+    return load
+
+
+def find_warnings(user, start, end):
+    load = planned_load(user, start, end)
+    days = sorted(load)
+
+    daily = []
+    for day in days:
+        if load[day] > user.max_minutes_per_day:
+            daily.append({"date": day, "minutes": load[day],
+                          "limit": user.max_minutes_per_day})
+
+    weekly = []
+    for i in range(0, len(days), 7):  # 7-day blocks starting from the range start
+        block = days[i:i + 7]
+        total = sum(load[d] for d in block)
+        if total > user.max_minutes_per_week:
+            weekly.append({"start": block[0], "end": block[-1], "minutes": total,
+                           "limit": user.max_minutes_per_week})
+    return daily, weekly
 
 
 @app.route("/")
@@ -158,6 +188,32 @@ def logout():
     return redirect(url_for("login"))
 
 
+@app.route("/settings", methods=["GET", "POST"])
+@login_required
+def settings():
+    if request.method == "POST":
+        try:
+            day_hours = int(request.form.get("day_hours", ""))
+            week_hours = int(request.form.get("week_hours", ""))
+        except ValueError:
+            flash("Enter whole numbers of hours.")
+            return redirect(url_for("settings"))
+
+        if not (1 <= day_hours <= 24) or not (1 <= week_hours <= 168):
+            flash("Daily limit must be 1-24 hours and weekly limit 1-168 hours.")
+            return redirect(url_for("settings"))
+
+        current_user.max_minutes_per_day = day_hours * 60
+        current_user.max_minutes_per_week = week_hours * 60
+        db.session.commit()
+        flash("Limits saved.")
+        return redirect(url_for("settings"))
+
+    return render_template("settings.html",
+                           day_hours=current_user.max_minutes_per_day // 60,
+                           week_hours=current_user.max_minutes_per_week // 60)
+
+
 @app.route("/dashboard")
 @login_required
 def dashboard():
@@ -165,7 +221,7 @@ def dashboard():
     try:
         start = date.fromisoformat(request.args.get("start", ""))
     except ValueError:
-        start = today - timedelta(days=today.weekday())  # this week's Monday
+        start = today - timedelta(days=today.weekday())
     try:
         end = date.fromisoformat(request.args.get("end", ""))
     except ValueError:
@@ -180,7 +236,6 @@ def dashboard():
                        PlanEntry.plan_date <= end)
                .all())
 
-    # Group by job label (or "Well-being"), then total each task
     groups = {}
     for entry in entries:
         act = entry.activity
@@ -206,8 +261,11 @@ def dashboard():
     overall = add_progress({"planned": sum(g["planned"] for g in summary),
                             "done": sum(g["done"] for g in summary)})
 
+    daily_warnings, weekly_warnings = find_warnings(current_user, start, end)
+
     return render_template("dashboard.html", groups=summary, overall=overall,
-                           start=start, end=end)
+                           start=start, end=end,
+                           daily_warnings=daily_warnings, weekly_warnings=weekly_warnings)
 
 
 @app.route("/routine", methods=["GET", "POST"])
@@ -291,6 +349,10 @@ def plan():
         days.append({"date": day, "entries": entries,
                      "total": sum(e.planned_minutes for e in entries)})
 
+    daily_warnings, weekly_warnings = find_warnings(current_user, start,
+                                                    start + timedelta(days=6))
+    over_days = {w["date"] for w in daily_warnings}
+
     routine_minutes = sum(item.default_minutes for item in get_daily_routine(current_user))
     activities = (Activity.query.filter(Activity.user_id == current_user.id,
                                         Activity.category != "daily")
@@ -298,7 +360,9 @@ def plan():
     return render_template("plan.html", days=days, start=start,
                            prev_start=(start - timedelta(days=7)).isoformat(),
                            next_start=(start + timedelta(days=7)).isoformat(),
-                           activities=activities, routine_minutes=routine_minutes)
+                           activities=activities, routine_minutes=routine_minutes,
+                           daily_warnings=daily_warnings, weekly_warnings=weekly_warnings,
+                           over_days=over_days)
 
 
 @app.route("/plan/add", methods=["POST"])
@@ -323,6 +387,14 @@ def plan_add():
                              expected_result=expected))
     db.session.commit()
     flash("Added to your plan.")
+
+    # Warn right away if this task pushed the day over the limit (the task is still saved)
+    day_total = planned_load(current_user, plan_date, plan_date)[plan_date]
+    if day_total > current_user.max_minutes_per_day:
+        flash(f"Warning: {plan_date.strftime('%d %b')} now has {format_minutes(day_total)} "
+              f"of planned tasks, over your daily limit of "
+              f"{format_minutes(current_user.max_minutes_per_day)}.")
+
     return redirect(url_for("plan", start=plan_date.isoformat()))
 
 

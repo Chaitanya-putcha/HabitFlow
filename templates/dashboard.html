@@ -6,8 +6,18 @@
   <a href="{{ url_for('tasks') }}">My tasks</a> |
   <a href="{{ url_for('plan') }}">Plan my days</a> |
   <a href="{{ url_for('update_day') }}">Daily update</a> |
+  <a href="{{ url_for('settings') }}">My limits</a> |
   <a href="{{ url_for('logout') }}">Log out</a>
 </p>
+
+{% for w in daily_warnings %}
+  <p style="color:red">⚠ {{ w.date.strftime('%a %d %b') }}: planned tasks come to {{ w.minutes|hm }},
+     over your daily limit of {{ w.limit|hm }}.</p>
+{% endfor %}
+{% for w in weekly_warnings %}
+  <p style="color:red">⚠ {{ w.start.strftime('%d %b') }} to {{ w.end.strftime('%d %b') }}: {{ w.minutes|hm }} planned,
+     over your weekly limit of {{ w.limit|hm }}.</p>
+{% endfor %}
 
 <h3>Progress</h3>
 <form method="get">

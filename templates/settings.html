@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>My limits</h2>
+<p>Warnings appear when your planned tasks go over these amounts.</p>
+<form method="post">
+  Daily limit: <input type="number" name="day_hours" value="{{ day_hours }}" min="1" max="24" required> hours<br>
+  Weekly limit: <input type="number" name="week_hours" value="{{ week_hours }}" min="1" max="168" required> hours<br>
+  <button type="submit">Save limits</button>
+</form>
+<p><a href="{{ url_for('dashboard') }}">Dashboard</a></p>
+{% endblock %}

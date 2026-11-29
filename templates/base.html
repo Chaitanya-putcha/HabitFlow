@@ -1,11 +1,36 @@
 <!doctype html>
-<html>
-<head><title>HabitFlow</title></head>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HabitFlow</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
 <body>
-  <h1>HabitFlow</h1>
-  {% with messages = get_flashed_messages() %}
-    {% for msg in messages %}<p style="color:red">{{ msg }}</p>{% endfor %}
-  {% endwith %}
-  {% block content %}{% endblock %}
+  <header class="topbar">
+    <a href="{{ url_for('home') }}" class="brand">HabitFlow</a>
+    {% if current_user.is_authenticated %}
+    <nav>
+      <a href="{{ url_for('dashboard') }}">Dashboard</a>
+      <a href="{{ url_for('plan') }}">Plan</a>
+      <a href="{{ url_for('update_day') }}">Daily update</a>
+      <a href="{{ url_for('tasks') }}">Tasks</a>
+      <a href="{{ url_for('routine') }}">Routine</a>
+      <a href="{{ url_for('settings') }}">Limits</a>
+      <a href="{{ url_for('logout') }}">Log out</a>
+    </nav>
+    {% endif %}
+  </header>
+
+  <main class="container">
+    {% with messages = get_flashed_messages() %}
+      {% for msg in messages %}
+        <div class="flash {% if 'Warning' in msg %}warning{% endif %}">{{ msg }}</div>
+      {% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>
