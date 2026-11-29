@@ -1,0 +1,18 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: habitflow
+      POSTGRES_PASSWORD: devpass
+      POSTGRES_DB: habitflow
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U habitflow -d habitflow"]
+      interval: 3s
+      retries: 10
+
+volumes:
+  pgdata:
