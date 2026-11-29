@@ -1,9 +1,45 @@
 {% extends "base.html" %}
 {% block content %}
 <h2>Welcome, {{ current_user.name }}</h2>
-<p><a href="{{ url_for('routine') }}">My daily routine</a></p>
-<p><a href="{{ url_for('tasks') }}">My tasks</a></p>
-<p><a href="{{ url_for('plan') }}">Plan my days</a></p>
-<p><a href="{{ url_for('update_day') }}">Daily update</a></p>
-<p><a href="{{ url_for('logout') }}">Log out</a></p>
+<p>
+  <a href="{{ url_for('routine') }}">Daily routine</a> |
+  <a href="{{ url_for('tasks') }}">My tasks</a> |
+  <a href="{{ url_for('plan') }}">Plan my days</a> |
+  <a href="{{ url_for('update_day') }}">Daily update</a> |
+  <a href="{{ url_for('logout') }}">Log out</a>
+</p>
+
+<h3>Progress</h3>
+<form method="get">
+  From <input type="date" name="start" value="{{ start.isoformat() }}">
+  to <input type="date" name="end" value="{{ end.isoformat() }}">
+  <button type="submit">Show</button>
+</form>
+
+<p><strong>Overall:</strong> planned {{ overall.planned|hm }} · done {{ overall.done|hm }}
+   · still needed {{ overall.remaining|hm }} · {{ overall.percent }}% complete</p>
+
+{% for group in groups %}
+  <h4>{{ group.name }}</h4>
+  <p>{{ group.done|hm }} of {{ group.planned|hm }} ({{ group.percent }}%)
+     · still needed {{ group.remaining|hm }}</p>
+  <table>
+    <tr>
+      <th>Task</th><th>Planned</th><th>Done</th><th>Still needed</th>
+      <th>Progress</th><th>Results reached</th>
+    </tr>
+    {% for t in group.tasks %}
+    <tr>
+      <td>{{ t.name }}</td>
+      <td>{{ t.planned|hm }}</td>
+      <td>{{ t.done|hm }}</td>
+      <td>{{ t.remaining|hm }}</td>
+      <td><progress value="{{ t.done }}" max="{{ t.planned }}"></progress> {{ t.percent }}%</td>
+      <td>{{ t.reached }} of {{ t.count }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+{% else %}
+  <p>No planned tasks in this period. <a href="{{ url_for('plan') }}">Plan some days</a> first.</p>
+{% endfor %}
 {% endblock %}

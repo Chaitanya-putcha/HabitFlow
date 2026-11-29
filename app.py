@@ -75,7 +75,6 @@ def format_minutes(total):
 
 
 def parse_minutes(hours_text, minutes_text, allow_zero=False):
-    # Turns hour and minute text from a form into a total in minutes
     hours = int(hours_text or 0)
     minutes = int(minutes_text or 0)
     if not (0 <= hours <= 24) or not (0 <= minutes <= 59):
@@ -86,6 +85,13 @@ def parse_minutes(hours_text, minutes_text, allow_zero=False):
     if total == 0 and not allow_zero:
         raise ValueError("A task needs more than 0 minutes.")
     return total
+
+
+def add_progress(item):
+    # Adds "remaining" and "percent" to any dict with planned and done minutes
+    item["remaining"] = max(item["planned"] - item["done"], 0)
+    item["percent"] = round(item["done"] * 100 / item["planned"]) if item["planned"] else 0
+    return item
 
 
 def get_daily_routine(user):
@@ -155,7 +161,53 @@ def logout():
 @app.route("/dashboard")
 @login_required
 def dashboard():
-    return render_template("dashboard.html")
+    today = date.today()
+    try:
+        start = date.fromisoformat(request.args.get("start", ""))
+    except ValueError:
+        start = today - timedelta(days=today.weekday())  # this week's Monday
+    try:
+        end = date.fromisoformat(request.args.get("end", ""))
+    except ValueError:
+        end = start + timedelta(days=6)
+    if end < start:
+        flash("The end date must be on or after the start date.")
+        end = start
+
+    entries = (PlanEntry.query.join(Activity)
+               .filter(PlanEntry.user_id == current_user.id,
+                       PlanEntry.plan_date >= start,
+                       PlanEntry.plan_date <= end)
+               .all())
+
+    # Group by job label (or "Well-being"), then total each task
+    groups = {}
+    for entry in entries:
+        act = entry.activity
+        group_name = act.job_label if act.category == "job" else "Well-being"
+        group = groups.setdefault(group_name, {})
+        task = group.setdefault(act.id, {"name": act.name, "planned": 0, "done": 0,
+                                         "reached": 0, "count": 0})
+        task["planned"] += entry.planned_minutes
+        task["done"] += entry.completed_minutes
+        task["reached"] += 1 if entry.result_achieved else 0
+        task["count"] += 1
+
+    summary = []
+    for group_name in sorted(groups):
+        tasks = sorted(groups[group_name].values(), key=lambda t: t["name"])
+        for task in tasks:
+            add_progress(task)
+        group = {"name": group_name, "tasks": tasks,
+                 "planned": sum(t["planned"] for t in tasks),
+                 "done": sum(t["done"] for t in tasks)}
+        summary.append(add_progress(group))
+
+    overall = add_progress({"planned": sum(g["planned"] for g in summary),
+                            "done": sum(g["done"] for g in summary)})
+
+    return render_template("dashboard.html", groups=summary, overall=overall,
+                           start=start, end=end)
 
 
 @app.route("/routine", methods=["GET", "POST"])
@@ -313,7 +365,6 @@ def update_day_save():
 
     entries = PlanEntry.query.filter_by(user_id=current_user.id, plan_date=day).all()
 
-    # First check every row, then save. Nothing changes if any row is invalid.
     new_values = {}
     for entry in entries:
         try:
