@@ -1,5 +1,5 @@
 import os
-from datetime import date
+from datetime import date, timedelta
 from flask import Flask, render_template, request, redirect, url_for, flash
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import (LoginManager, UserMixin, login_user, logout_user,
@@ -31,8 +31,8 @@ class User(UserMixin, db.Model):
     name = db.Column(db.String(100), nullable=False)
     email = db.Column(db.String(150), unique=True, nullable=False)
     password_hash = db.Column(db.String(255), nullable=False)
-    max_minutes_per_day = db.Column(db.Integer, nullable=False, default=15*60)
-    max_minutes_per_week = db.Column(db.Integer, nullable=False, default=90*60)
+    max_minutes_per_day = db.Column(db.Integer, nullable=False, default=15 * 60)
+    max_minutes_per_week = db.Column(db.Integer, nullable=False, default=90 * 60)
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
@@ -47,7 +47,7 @@ class Activity(db.Model):
     name = db.Column(db.String(150), nullable=False)
     category = db.Column(db.String(20), nullable=False)  # "daily", "job", or "wellbeing"
     job_label = db.Column(db.String(100))
-    default_minutes = db.Column(db.Integer, nullable=False, default=0.0)
+    default_minutes = db.Column(db.Integer, nullable=False, default=0)
 
 
 class PlanEntry(db.Model):
@@ -57,7 +57,7 @@ class PlanEntry(db.Model):
     plan_date = db.Column(db.Date, nullable=False)
     planned_minutes = db.Column(db.Integer, nullable=False)
     expected_result = db.Column(db.String(300))
-    completed_minutes = db.Column(db.Integer, nullable=False, default=0.0)
+    completed_minutes = db.Column(db.Integer, nullable=False, default=0)
 
     activity = db.relationship("Activity")
 
@@ -66,17 +66,31 @@ class PlanEntry(db.Model):
 def load_user(user_id):
     return db.session.get(User, int(user_id))
 
+
 @app.template_filter("hm")
 def format_minutes(total):
     hours, minutes = divmod(int(total), 60)
     return f"{hours} h {minutes} min"
+
+
+def parse_minutes(hours_text, minutes_text):
+    # Turns hour and minute text from a form into a total in minutes
+    hours = int(hours_text or 0)
+    minutes = int(minutes_text or 0)
+    if not (0 <= hours <= 24) or not (0 <= minutes <= 59):
+        raise ValueError("Hours must be 0-24 and minutes 0-59.")
+    total = hours * 60 + minutes
+    if total == 0:
+        raise ValueError("A task needs more than 0 minutes.")
+    return total
+
 
 def get_daily_routine(user):
     query = Activity.query.filter_by(user_id=user.id, category="daily").order_by(Activity.id)
     items = query.all()
     if not items:
         for name, minutes in DEFAULT_DAILY_ROUTINE:
-            db.session.add(Activity(user_id=user.id, name=name, 
+            db.session.add(Activity(user_id=user.id, name=name,
                                     category="daily", default_minutes=minutes))
         db.session.commit()
         items = query.all()
@@ -140,6 +154,7 @@ def logout():
 def dashboard():
     return render_template("dashboard.html")
 
+
 @app.route("/routine", methods=["GET", "POST"])
 @login_required
 def routine():
@@ -154,10 +169,14 @@ def routine():
             except ValueError:
                 flash(f"'{item.name}' needs whole numbers for hours and minutes.")
                 return redirect(url_for("routine"))
-            if not (0<= hours <= 24) or not (0 <= minutes <= 59):
+            if not (0 <= hours <= 24) or not (0 <= minutes <= 59):
                 flash(f"'{item.name}': hours must be 0-24 and minutes 0-59.")
                 return redirect(url_for("routine"))
-            new_minutes[item.id] = hours*60 + minutes
+            new_minutes[item.id] = hours * 60 + minutes
+
+        if sum(new_minutes.values()) > 24 * 60:
+            flash("The daily routine can't add up to more than 24 hours.")
+            return redirect(url_for("routine"))
 
         for item in items:
             item.default_minutes = new_minutes[item.id]
@@ -167,6 +186,101 @@ def routine():
 
     total = sum(item.default_minutes for item in items)
     return render_template("routine.html", items=items, total=total)
+
+
+@app.route("/tasks", methods=["GET", "POST"])
+@login_required
+def tasks():
+    if request.method == "POST":
+        category = request.form.get("category", "")
+        name = request.form.get("name", "").strip()
+        job_label = request.form.get("job_label", "").strip() or "General"
+
+        if category not in ("job", "wellbeing") or not name:
+            flash("Choose a type and enter a task name.")
+            return redirect(url_for("tasks"))
+        try:
+            minutes = parse_minutes(request.form.get("hours"), request.form.get("mins"))
+        except ValueError as error:
+            flash(str(error))
+            return redirect(url_for("tasks"))
+
+        if category == "wellbeing":
+            job_label = None
+        db.session.add(Activity(user_id=current_user.id, name=name, category=category,
+                                job_label=job_label, default_minutes=minutes))
+        db.session.commit()
+        flash("Task added.")
+        return redirect(url_for("tasks"))
+
+    job_tasks = (Activity.query.filter_by(user_id=current_user.id, category="job")
+                 .order_by(Activity.job_label, Activity.id).all())
+    wellbeing_tasks = (Activity.query.filter_by(user_id=current_user.id, category="wellbeing")
+                       .order_by(Activity.id).all())
+    return render_template("tasks.html", job_tasks=job_tasks, wellbeing_tasks=wellbeing_tasks)
+
+
+@app.route("/plan")
+@login_required
+def plan():
+    try:
+        start = date.fromisoformat(request.args.get("start", ""))
+    except ValueError:
+        start = date.today()
+
+    days = []
+    for offset in range(7):
+        day = start + timedelta(days=offset)
+        entries = (PlanEntry.query.filter_by(user_id=current_user.id, plan_date=day)
+                   .order_by(PlanEntry.id).all())
+        days.append({"date": day, "entries": entries,
+                     "total": sum(e.planned_minutes for e in entries)})
+
+    routine_minutes = sum(item.default_minutes for item in get_daily_routine(current_user))
+    activities = (Activity.query.filter(Activity.user_id == current_user.id,
+                                        Activity.category != "daily")
+                  .order_by(Activity.name).all())
+    return render_template("plan.html", days=days, start=start,
+                           prev_start=(start - timedelta(days=7)).isoformat(),
+                           next_start=(start + timedelta(days=7)).isoformat(),
+                           activities=activities, routine_minutes=routine_minutes)
+
+
+@app.route("/plan/add", methods=["POST"])
+@login_required
+def plan_add():
+    try:
+        activity_id = int(request.form.get("activity_id", ""))
+        plan_date = date.fromisoformat(request.form.get("plan_date", ""))
+        minutes = parse_minutes(request.form.get("hours"), request.form.get("mins"))
+    except ValueError as error:
+        flash(f"Please check the task, date, and duration. {error}")
+        return redirect(url_for("plan"))
+
+    activity = Activity.query.filter_by(id=activity_id, user_id=current_user.id).first()
+    if activity is None:
+        flash("That task wasn't found.")
+        return redirect(url_for("plan", start=plan_date.isoformat()))
+
+    expected = request.form.get("expected_result", "").strip()[:300] or None
+    db.session.add(PlanEntry(user_id=current_user.id, activity_id=activity.id,
+                             plan_date=plan_date, planned_minutes=minutes,
+                             expected_result=expected))
+    db.session.commit()
+    flash("Added to your plan.")
+    return redirect(url_for("plan", start=plan_date.isoformat()))
+
+
+@app.route("/plan/<int:entry_id>/delete", methods=["POST"])
+@login_required
+def plan_delete(entry_id):
+    entry = PlanEntry.query.filter_by(id=entry_id, user_id=current_user.id).first_or_404()
+    start = request.form.get("start", "")
+    db.session.delete(entry)
+    db.session.commit()
+    flash("Removed from your plan.")
+    return redirect(url_for("plan", start=start))
+
 
 with app.app_context():
     db.create_all()

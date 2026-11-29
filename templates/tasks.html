@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>My tasks</h2>
+<p>Create job tasks and well-being activities. You'll place them on days in the planner.</p>
+
+<form method="post">
+  <select name="category" required>
+    <option value="job">Job work</option>
+    <option value="wellbeing">Well-being</option>
+  </select>
+  <input name="job_label" placeholder="Job type (e.g. Teaching)">
+  <input name="name" placeholder="Task name" required>
+  <input type="number" name="hours" min="0" max="24" value="0" required> h
+  <input type="number" name="mins" min="0" max="59" value="30" required> min
+  <button type="submit">Add task</button>
+</form>
+
+<h3>Job work</h3>
+{% for label, items in job_tasks|groupby('job_label') %}
+  <h4>{{ label }}</h4>
+  <ul>
+    {% for item in items %}
+      <li>{{ item.name }} — {{ item.default_minutes|hm }}</li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <p>No job tasks yet.</p>
+{% endfor %}
+
+<h3>Well-being</h3>
+<ul>
+  {% for item in wellbeing_tasks %}
+    <li>{{ item.name }} — {{ item.default_minutes|hm }}</li>
+  {% else %}
+    <li>No well-being activities yet.</li>
+  {% endfor %}
+</ul>
+
+<p><a href="{{ url_for('plan') }}">Plan my days</a> | <a href="{{ url_for('dashboard') }}">Dashboard</a></p>
+{% endblock %}

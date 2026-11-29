@@ -1,15 +1,11 @@
-<!DOCTYPE html>
+<!doctype html>
 <html>
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width:device-width, initial-scale=1">
-        <title>HabitFlow</title>
-    </head>
-    <body>
-        <h1>HabitFlow</h1>
-        {% with messages = get_flashed_messages() %}
-            {% for msg in messages %} <p style="color:red">{{ msg }}</p>{% endfor %}
-        {% endwith %}
-        {% block content %} {% endblock %}
-    </body>
+<head><title>HabitFlow</title></head>
+<body>
+  <h1>HabitFlow</h1>
+  {% with messages = get_flashed_messages() %}
+    {% for msg in messages %}<p style="color:red">{{ msg }}</p>{% endfor %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</body>
 </html>
