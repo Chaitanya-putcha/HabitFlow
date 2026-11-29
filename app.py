@@ -58,6 +58,7 @@ class PlanEntry(db.Model):
     planned_minutes = db.Column(db.Integer, nullable=False)
     expected_result = db.Column(db.String(300))
     completed_minutes = db.Column(db.Integer, nullable=False, default=0)
+    result_achieved = db.Column(db.Boolean, nullable=False, default=False)
 
     activity = db.relationship("Activity")
 
@@ -73,14 +74,16 @@ def format_minutes(total):
     return f"{hours} h {minutes} min"
 
 
-def parse_minutes(hours_text, minutes_text):
+def parse_minutes(hours_text, minutes_text, allow_zero=False):
     # Turns hour and minute text from a form into a total in minutes
     hours = int(hours_text or 0)
     minutes = int(minutes_text or 0)
     if not (0 <= hours <= 24) or not (0 <= minutes <= 59):
         raise ValueError("Hours must be 0-24 and minutes 0-59.")
     total = hours * 60 + minutes
-    if total == 0:
+    if total > 24 * 60:
+        raise ValueError("A day has only 24 hours.")
+    if total == 0 and not allow_zero:
         raise ValueError("A task needs more than 0 minutes.")
     return total
 
@@ -280,6 +283,54 @@ def plan_delete(entry_id):
     db.session.commit()
     flash("Removed from your plan.")
     return redirect(url_for("plan", start=start))
+
+
+@app.route("/update")
+@login_required
+def update_day():
+    try:
+        day = date.fromisoformat(request.args.get("date", ""))
+    except ValueError:
+        day = date.today()
+
+    entries = (PlanEntry.query.filter_by(user_id=current_user.id, plan_date=day)
+               .order_by(PlanEntry.id).all())
+    return render_template("update.html", day=day, entries=entries,
+                           planned_total=sum(e.planned_minutes for e in entries),
+                           completed_total=sum(e.completed_minutes for e in entries),
+                           prev_day=(day - timedelta(days=1)).isoformat(),
+                           next_day=(day + timedelta(days=1)).isoformat())
+
+
+@app.route("/update/save", methods=["POST"])
+@login_required
+def update_day_save():
+    try:
+        day = date.fromisoformat(request.form.get("date", ""))
+    except ValueError:
+        flash("That date isn't valid.")
+        return redirect(url_for("update_day"))
+
+    entries = PlanEntry.query.filter_by(user_id=current_user.id, plan_date=day).all()
+
+    # First check every row, then save. Nothing changes if any row is invalid.
+    new_values = {}
+    for entry in entries:
+        try:
+            minutes = parse_minutes(request.form.get(f"hours_{entry.id}"),
+                                    request.form.get(f"mins_{entry.id}"),
+                                    allow_zero=True)
+        except ValueError as error:
+            flash(f"'{entry.activity.name}': {error}")
+            return redirect(url_for("update_day", date=day.isoformat()))
+        reached = request.form.get(f"reached_{entry.id}") == "on"
+        new_values[entry.id] = (minutes, reached)
+
+    for entry in entries:
+        entry.completed_minutes, entry.result_achieved = new_values[entry.id]
+    db.session.commit()
+    flash("Day updated.")
+    return redirect(url_for("update_day", date=day.isoformat()))
 
 
 with app.app_context():
